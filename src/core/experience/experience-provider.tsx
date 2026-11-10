@@ -3,6 +3,7 @@ import { AppState, Platform } from 'react-native';
 import * as Device from 'expo-device';
 import { usePathname } from 'expo-router';
 import i18n from 'i18next';
+import { useAuth } from '@/features/auth/auth-provider';
 import { usePlaybackController } from '@/features/playback/playback-provider';
 import { createRouteContinuityExperience } from './route-continuity';
 import { getEnv } from '@/core/config/env';
@@ -11,6 +12,8 @@ import {
   emitEvent,
   flushExperience,
   setExperienceCollector,
+  setProductSessionForeground,
+  resetProductSessionIdentity,
 } from './collector';
 import {
   setExperienceForeground,
@@ -21,6 +24,14 @@ import {
 let initialized = false;
 export function ExperienceProvider() {
   const path = usePathname();
+  const identity = useAuth().subject?.id;
+  const productIdentity = useRef(identity);
+  useEffect(() => {
+    if (productIdentity.current !== identity) {
+      resetProductSessionIdentity();
+      productIdentity.current = identity;
+    }
+  }, [identity]);
   const playback = usePlaybackController();
   const continuity = useRef<ReturnType<
     typeof createRouteContinuityExperience
@@ -110,8 +121,10 @@ export function ExperienceProvider() {
       initialized = true;
     } else collector.dispose();
     setExperienceForeground(AppState.currentState === 'active');
+    setProductSessionForeground(AppState.currentState === 'active');
     const listener = AppState.addEventListener('change', (state) => {
       setExperienceForeground(state === 'active');
+      setProductSessionForeground(state === 'active');
       if (state !== 'active') flushExperience();
       else
         emitEvent({
@@ -123,6 +136,7 @@ export function ExperienceProvider() {
     return () => {
       listener.remove();
       setExperienceForeground(false);
+      setProductSessionForeground(false);
       flushExperience();
     };
   }, []);

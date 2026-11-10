@@ -21,6 +21,7 @@ type Active = {
   itemId: string;
   identity: string;
   segment: string;
+  attemptStartedAt?: string;
   tracker: ConsumptionTracker;
   duration: number;
   ended: boolean;
@@ -61,8 +62,10 @@ export function usePlaybackConsumption(observation: Observation) {
         current.duration,
         terminal,
         current.ended,
+        !current.attemptStartedAt && current.tracker.state.accumulatedPlayedSeconds >= 1,
       );
       if (!event) return;
+      if (event.played >= 1) current.attemptStartedAt ??= new Date().toISOString();
       const { db, outbox } = dependencies.current;
       // Freeze identity and evidence before asynchronous SQLite/network work.
       void enqueueInteraction(db, current.identity, {
@@ -77,6 +80,10 @@ export function usePlaybackConsumption(observation: Observation) {
           furthest_position_seconds: event.furthest,
           economics_version: 1,
           economics_client: 'mobile',
+          ...(current.attemptStartedAt ? {
+            pods_attempt_version: 1,
+            pods_attempt_started_at: current.attemptStartedAt,
+          } : {}),
           economics_segment_id: current.segment,
           economics_observed_at: new Date().toISOString(),
           economics_observation: 'media_position_seconds_v1',

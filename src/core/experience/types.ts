@@ -21,6 +21,8 @@ export const RUX_EVENT_TYPES = [
   // session / feed reachability
   'journey_terminal',
   'session_started',
+  'product_session_started',
+  'product_session_closed',
   'feed_requested',
   'feed_rendered',
   'feed_failed',
@@ -145,6 +147,7 @@ export const RUX_OUTCOMES = [
 ] as const;
 export type RuxOutcome = (typeof RUX_OUTCOMES)[number];
 export interface RuxMeasurements {
+  product_session_feed_mask?: number;
   // Eligible foreground observation interval INCLUDING stalls, bounded segments.
   observed_playback_ms?: number;
   stall_count?: number;

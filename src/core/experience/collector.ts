@@ -1,3 +1,4 @@
+import { ProductSession } from './product-session';
 import { experienceId } from './id';
 import type {
   RuxEvent,
@@ -205,6 +206,27 @@ export function createExperienceCollector(input: {
     }),
   };
 }
+const productSession = new ProductSession(experienceId);
+const productClock = () => globalThis.performance.now();
+
+function emitClosedProductSession(result: ReturnType<ProductSession['close']>) {
+  if (result) collector?.emit({
+    event_type: 'product_session_closed',
+    surface: result.firstFeed,
+    journey_id: result.id,
+    measurements: { duration_ms: result.duration, product_session_feed_mask: result.mask },
+  });
+}
+
+export function setProductSessionForeground(active: boolean) {
+  emitClosedProductSession(productSession.setActive(active, productClock()));
+}
+
+export function resetProductSessionIdentity() {
+  emitClosedProductSession(productSession.close(productClock()));
+  collector?.flush();
+}
+
 let collector: ReturnType<typeof createExperienceCollector> | undefined;
 export function setExperienceCollector(
   next?: ReturnType<typeof createExperienceCollector>,
@@ -215,6 +237,15 @@ export function setExperienceCollector(
 export function emitEvent(input: EmitInput) {
   try {
     collector?.emit(input);
+    if (collector && input.event_type === 'journey_terminal' && input.phase === 'feed' &&
+      input.outcome === 'success' && input.measurements?.visible === true) {
+      const started = productSession.seen(input.surface, productClock());
+      if (started) collector.emit({
+        event_type: 'product_session_started',
+        surface: started.firstFeed,
+        journey_id: started.id,
+      });
+    }
   } catch {
     /* instrumentation cannot affect the product */
   }

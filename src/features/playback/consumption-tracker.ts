@@ -82,6 +82,7 @@ export class ConsumptionTracker {
     duration: number,
     terminal = false,
     ended = false,
+    firstObservation = false,
   ): ConsumptionEvent | null {
     const kind = classifyConsumption(this.state, duration);
     if (!kind) return null;
@@ -90,8 +91,8 @@ export class ConsumptionTracker {
     const stronger =
       strength[kind] > this.classification &&
       (terminal || kind === 'meaningful' || kind === 'completed');
-    if (!stronger && played - this.lastSent < (terminal ? 1 : 30)) return null;
-    this.classification = Math.max(this.classification, strength[kind]);
+    if (!stronger && !firstObservation && played - this.lastSent < (terminal ? 1 : 30)) return null;
+    if (stronger) this.classification = Math.max(this.classification, strength[kind]);
     this.lastSent = played;
     return {
       type: stronger ? (kind === 'completed' ? 'complete' : kind) : 'progress',
