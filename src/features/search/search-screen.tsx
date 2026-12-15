@@ -19,6 +19,7 @@ import { layoutMetrics, radii, spacing } from '@/design/tokens';
 import { goBackOrReplace } from '@/core/navigation/go-back';
 
 import { searchFixtures, type SearchFixture } from './search-fixtures';
+import { selectTrendingLabel, useSearchTrending } from './use-search-trending';
 
 const recentKey = 'search-recent-v1';
 const filters: ('all' | SearchFixture['type'])[] = [
@@ -29,9 +30,10 @@ const filters: ('all' | SearchFixture['type'])[] = [
 ];
 
 export function SearchScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme } = useWahbTheme();
   const { font } = useWahbTypography();
+  const trending = useSearchTrending(i18n.language || 'ar');
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [filter, setFilter] = useState<(typeof filters)[number]>('all');
@@ -160,25 +162,28 @@ export function SearchScreen() {
               {t('search.trending')}
             </Text>
             <View style={styles.chips}>
-              {['AI', 'Saudi Arabia', 'Podcasts', 'Science'].map((topic) => (
-                <Pressable
-                  key={topic}
-                  onPress={() => setQuery(topic)}
-                  style={[
-                    styles.chip,
-                    { backgroundColor: theme.muted, borderColor: theme.border },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: theme.foreground,
-                      fontFamily: font('medium'),
-                    }}
+              {trending.items.map((item) => {
+                const label = selectTrendingLabel(item, trending.locale);
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => setQuery(label)}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: theme.muted, borderColor: theme.border },
+                    ]}
                   >
-                    {topic}
-                  </Text>
-                </Pressable>
-              ))}
+                    <Text
+                      style={{
+                        color: theme.foreground,
+                        fontFamily: font('medium'),
+                      }}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
             {recent.length ? (
               <>

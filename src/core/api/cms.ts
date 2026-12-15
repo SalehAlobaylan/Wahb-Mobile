@@ -40,6 +40,8 @@ import {
   type PlaybackPreferences,
   contentPlaybackResponseSchema,
   playbackPreferencesSchema,
+  searchTrendingResponseSchema,
+  type SearchTrendingResponse,
 } from './schemas';
 import type { Transport } from './transport';
 import { HttpError } from './errors';
@@ -116,6 +118,10 @@ export type CmsApi = {
   getHistory(request: HistoryRequest): Promise<HistoryResponse>;
   clearHistory(sessionId: string): Promise<void>;
   getTopicPicker(signal?: AbortSignal): Promise<TopicPickerResponse>;
+  getSearchTrending(
+    locale?: 'ar' | 'en',
+    signal?: AbortSignal,
+  ): Promise<SearchTrendingResponse>;
   getPreferences(signal?: AbortSignal): Promise<PreferencesResponse>;
   updateDeclaredTopics(topicIds: string[]): Promise<PreferencesResponse>;
   muteTopic(topicId: string): Promise<PreferencesResponse>;
@@ -847,6 +853,17 @@ export function createCmsApi(transport: Transport): CmsApi {
           authenticated: true,
         },
         interactionResponseSchema,
+      );
+    },
+    getSearchTrending(locale = 'ar', signal) {
+      return transport.request(
+        {
+          path: '/api/v1/search/trending',
+          query: { locale: locale === 'en' ? 'en' : 'ar', limit: 10 },
+          authenticated: false,
+          signal,
+        },
+        searchTrendingResponseSchema,
       );
     },
   };

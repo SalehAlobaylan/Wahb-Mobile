@@ -768,4 +768,23 @@ export type TopicPickerResponse = z.infer<typeof topicPickerResponseSchema>;
 export type PreferencesResponse = z.infer<typeof preferencesResponseSchema>;
 export type IamProfile = z.infer<typeof iamProfileSchema>;
 export type IamRoles = z.infer<typeof iamRolesSchema>;
+export const searchTrendingItemSchema = z.object({
+  id: z.string().min(1),
+  query: z.string().min(1),
+  label_ar: z.string().default(''),
+  label_en: z.string().default(''),
+  origin_badge: z.enum(['story', 'topic', 'social_pulse', 'pinned']).default('topic'),
+  topic_slug: z.string().nullable().optional(),
+  story_id: z.string().nullable().optional(),
+  momentum_score: z.number().min(0).max(1).default(0),
+});
+
+export const searchTrendingResponseSchema = z.object({
+  as_of: z.string(),
+  locale: z.string().default('ar'),
+  items: z.array(searchTrendingItemSchema).default([]),
+});
+
+export type SearchTrendingItem = z.infer<typeof searchTrendingItemSchema>;
+export type SearchTrendingResponse = z.infer<typeof searchTrendingResponseSchema>;
 export type ModerationReason = z.infer<typeof moderationReasonSchema>;
