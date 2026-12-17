@@ -83,6 +83,7 @@ export function AudioTranscriptForeground({
   itemId,
   title,
   sourceName,
+  provenanceBadge,
   artwork,
   duration,
   transcript,
@@ -97,6 +98,7 @@ export function AudioTranscriptForeground({
   itemId: string;
   title: string;
   sourceName?: string;
+  provenanceBadge?: string | null;
   artwork?: string;
   duration: number;
   transcript?: Transcript;
@@ -163,6 +165,16 @@ export function AudioTranscriptForeground({
             </View>
           ))}
         <View style={styles.identityText}>
+          {!!provenanceBadge && !shortLayout && (
+            <View testID="pods-provenance-badge" style={styles.provenancePill}>
+              <Text
+                numberOfLines={1}
+                style={[styles.provenanceText, { fontFamily: font('medium') }]}
+              >
+                {provenanceBadge}
+              </Text>
+            </View>
+          )}
           {!!sourceName && !shortLayout && (
             <Text
               numberOfLines={1}
@@ -268,6 +280,21 @@ const styles = StyleSheet.create({
     borderColor: '#ffffff26',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  provenancePill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#ffffff24',
+    borderColor: '#ffffff3d',
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  provenanceText: {
+    color: '#ffffff',
+    fontSize: 10,
+    lineHeight: 14,
   },
   source: {
     color: '#ffffff',

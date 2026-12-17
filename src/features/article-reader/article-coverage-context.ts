@@ -1,4 +1,4 @@
-import type { NewsFeedResponse } from '@/core/api';
+import type { NewsFeedResponse, StoryPerspective } from '@/core/api';
 
 type CoverageMember =
   NewsFeedResponse['slides'][number]['featured']['members'][number];
@@ -6,6 +6,7 @@ type CoverageMember =
 export type ArticleCoverageContext = {
   storyId: string;
   members: readonly CoverageMember[];
+  perspectives?: readonly StoryPerspective[];
 };
 
 // This is intentionally ephemeral. The reader remains independently usable

@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useWahbTypography } from '@/design/typography';
 import { playbackRates } from '@/features/playback/playback-model';
+import type { StitchedChapterTick } from '../stitched-series-model';
 
 export function audioTime(seconds: number) {
   const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
@@ -26,6 +27,8 @@ export function AudioPlayerControls({
   disabled,
   seekable = true,
   rate,
+  chapterTicks,
+  activePartPill,
   onToggle,
   onSeek,
   onRate,
@@ -38,6 +41,8 @@ export function AudioPlayerControls({
   disabled: boolean;
   seekable?: boolean;
   rate: number;
+  chapterTicks?: readonly StitchedChapterTick[];
+  activePartPill?: string | null;
   onToggle: () => void;
   onSeek: (seconds: number) => void;
   onRate: (rate: number) => void;
@@ -62,35 +67,60 @@ export function AudioPlayerControls({
         onScrubChange(false);
       }}
     >
-      <Slider
-        accessibilityLabel={t('nowPlaying.scrubber')}
-        accessibilityValue={{
-          min: 0,
-          max: Math.round(safeDuration),
-          now: Math.round(time),
-          text: `${audioTime(time)} / ${audioTime(safeDuration)}`,
-        }}
-        testID="pods-audio-scrubber"
-        disabled={!canSeek}
-        minimumValue={0}
-        maximumValue={safeDuration || 1}
-        step={0.1}
-        value={time}
-        minimumTrackTintColor="#ffffff"
-        maximumTrackTintColor="#ffffff45"
-        thumbTintColor="#ffffff"
-        style={styles.slider}
-        onSlidingStart={() => {
-          setScrub(position);
-          onScrubChange(true);
-        }}
-        onValueChange={setScrub}
-        onSlidingComplete={(value) => {
-          setScrub(null);
-          onScrubChange(false);
-          seek(value);
-        }}
-      />
+      {activePartPill ? (
+        <View style={styles.partPillRow}>
+          <View testID="pods-stitched-part-pill" style={styles.partPill}>
+            <Text
+              numberOfLines={1}
+              style={[styles.partPillText, { fontFamily: font('medium') }]}
+            >
+              {activePartPill}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      <View style={styles.scrubberWrap}>
+        <Slider
+          accessibilityLabel={t('nowPlaying.scrubber')}
+          accessibilityValue={{
+            min: 0,
+            max: Math.round(safeDuration),
+            now: Math.round(time),
+            text: `${audioTime(time)} / ${audioTime(safeDuration)}`,
+          }}
+          testID="pods-audio-scrubber"
+          disabled={!canSeek}
+          minimumValue={0}
+          maximumValue={safeDuration || 1}
+          step={0.1}
+          value={time}
+          minimumTrackTintColor="#ffffff"
+          maximumTrackTintColor="#ffffff45"
+          thumbTintColor="#ffffff"
+          style={styles.slider}
+          onSlidingStart={() => {
+            setScrub(position);
+            onScrubChange(true);
+          }}
+          onValueChange={setScrub}
+          onSlidingComplete={(value) => {
+            setScrub(null);
+            onScrubChange(false);
+            seek(value);
+          }}
+        />
+        {chapterTicks && chapterTicks.length > 0 ? (
+          <View pointerEvents="none" style={styles.chapterTicksOverlay}>
+            {chapterTicks.map((tick) => (
+              <View
+                key={tick.part_ordinal}
+                testID={`pods-chapter-tick-${tick.part_ordinal}`}
+                style={[styles.chapterTick, { left: `${tick.percent}%` }]}
+              />
+            ))}
+          </View>
+        ) : null}
+      </View>
       <View style={styles.times}>
         <Text style={[styles.time, { fontFamily: font('mono') }]}>
           {audioTime(time)}
@@ -169,6 +199,43 @@ export function AudioPlayerControls({
 }
 
 const styles = StyleSheet.create({
+  partPillRow: {
+    flexDirection: 'row',
+    marginBottom: 4,
+  },
+  partPill: {
+    backgroundColor: '#ffffff1f',
+    borderColor: '#ffffff33',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  partPillText: {
+    color: '#ffffff',
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  scrubberWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  chapterTicksOverlay: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  chapterTick: {
+    position: 'absolute',
+    width: 2,
+    height: 10,
+    borderRadius: 1,
+    backgroundColor: '#ffffffcc',
+  },
   slider: { height: 44, width: '100%' },
   times: {
     flexDirection: 'row',

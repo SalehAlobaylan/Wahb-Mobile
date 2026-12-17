@@ -91,6 +91,13 @@ import { useTranscriptQuery } from './use-transcript-query';
 import { AudioScene } from './audio-scene/audio-scene';
 import { AudioTranscriptForeground } from './audio-scene/audio-transcript-foreground';
 import { AudioPlayerControls } from './audio-scene/audio-player-controls';
+import {
+  activeStitchedPart,
+  formatActivePartPill,
+  normalizeStitchedManifest,
+  stitchedChapterTicks,
+  stitchedProvenanceLabel,
+} from './stitched-series-model';
 import { sceneRecipe } from './audio-scene/scene-generator';
 import { sceneCanAnimate } from './audio-scene/scene-motion-policy';
 import { useAudioDisplayMode } from './audio-scene/use-audio-display-mode';
@@ -393,6 +400,27 @@ export function PodsSliceScreen() {
           Math.max(0, playbackPositionSeconds / playbackDurationSeconds),
         )
       : 0;
+  const stitchedParts = useMemo(
+    () => normalizeStitchedManifest(item?.stitched_part_manifest),
+    [item?.stitched_part_manifest],
+  );
+  const stitchedProvenance = useMemo(
+    () => stitchedProvenanceLabel(item?.synthesis_mode, stitchedParts),
+    [item?.synthesis_mode, stitchedParts],
+  );
+  const stitchedTicks = useMemo(
+    () => stitchedChapterTicks(stitchedParts, playbackDurationSeconds),
+    [stitchedParts, playbackDurationSeconds],
+  );
+  const activePartPill = useMemo(
+    () =>
+      formatActivePartPill(
+        item?.synthesis_mode,
+        activeStitchedPart(stitchedParts, playbackPositionSeconds),
+        stitchedParts.length,
+      ),
+    [item?.synthesis_mode, stitchedParts, playbackPositionSeconds],
+  );
   const transcriptQuery = useTranscriptQuery(
     item?.transcript_id,
     sceneFocused &&
@@ -1229,6 +1257,7 @@ export function PodsSliceScreen() {
                 itemId={item.id}
                 title={item.title}
                 sourceName={item.source_name}
+                provenanceBadge={stitchedProvenance}
                 artwork={
                   item.type === 'PODCAST' &&
                   (item.rendition_set_version ?? 1) <= 1
@@ -1451,6 +1480,8 @@ export function PodsSliceScreen() {
                 }
                 seekable={isCurrent}
                 rate={playback.rate}
+                chapterTicks={stitchedTicks}
+                activePartPill={activePartPill}
                 onToggle={() => void togglePlayback()}
                 onSeek={(seconds) => {
                   playback.cancelUpNext();

@@ -338,6 +338,7 @@ export function NewsScreen() {
         setArticleCoverageContext(leadId, {
           storyId,
           members: coverage.members,
+          perspectives: coverage.perspectives,
         });
       if (identityQuery.data) {
         try {

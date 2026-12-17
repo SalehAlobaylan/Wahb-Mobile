@@ -1,3 +1,4 @@
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { useQuery } from '@tanstack/react-query';
@@ -18,17 +19,29 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ExternalLink,
   Flag,
+  MessageSquareQuote,
+  Pause,
+  Play,
   Share2,
+  ShieldCheck,
   X,
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'expo-router';
 
-import { HttpError, type ArticleContent } from '@/core/api';
+import {
+  HttpError,
+  type ArticleContent,
+  type SlideGalleryItem,
+  type SourceProvenance,
+  type StoryPerspective,
+} from '@/core/api';
 import {
   takeReaderIntent,
   releaseReaderIntent,
@@ -41,6 +54,7 @@ import { getInstallationId } from '@/core/identity/installation-id';
 import { identityScope as toIdentityScope } from '@/core/identity/identity-scope';
 import { useAuth } from '@/features/auth/auth-provider';
 import { NewsNowPlayingTile } from '@/features/news/news-now-playing-tile';
+import { usePlaybackController } from '@/features/playback/playback-provider';
 import { ReportSheet } from '@/features/moderation/report-sheet';
 import {
   colors,
@@ -134,6 +148,522 @@ function sourcePromptFor(value: string): SourcePrompt {
   } catch {
     return null;
   }
+}
+
+function formatClipDuration(seconds: number | null | undefined): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function formatDispatchAttribution(
+  provenance: SourceProvenance | null | undefined,
+  fallbackSource: string | null | undefined,
+): string {
+  const rawPlatform = (provenance?.platform || fallbackSource || '').toUpperCase();
+  const platformLabel =
+    rawPlatform === 'TIKTOK'
+      ? 'TikTok'
+      : rawPlatform === 'INSTAGRAM'
+        ? 'Instagram'
+        : '';
+  const handle = provenance?.creator_handle?.replace(/^@+/, '').trim();
+  if (platformLabel && handle) return `${platformLabel} · @${handle}`;
+  if (handle) return `@${handle}`;
+  return platformLabel;
+}
+
+function DispatchCompanionAudioPlayer({
+  url,
+  durationSec,
+}: {
+  url: string;
+  durationSec?: number | null;
+}) {
+  const { t } = useTranslation();
+  const { theme } = useWahbTheme();
+  const { font, isRTL } = useWahbTypography();
+  const playback = usePlaybackController();
+  const player = useAudioPlayer({ uri: url }, { updateInterval: 250 });
+  const status = useAudioPlayerStatus(player);
+
+  // Mutual exclusion: if global Pods playback starts while clip is playing, pause clip.
+  useEffect(() => {
+    if (playback.phase === 'playing' && status.playing) {
+      player.pause();
+    }
+  }, [playback.phase, player, status.playing]);
+
+  useEffect(
+    () => () => {
+      try {
+        player.pause();
+      } catch {
+        // ignore cleanup errors
+      }
+    },
+    [player, url],
+  );
+
+  const isPlaying = Boolean(status.playing);
+  const formattedDuration = formatClipDuration(
+    status.duration > 0 ? status.duration : durationSec,
+  );
+  const label = isPlaying
+    ? t('article.dispatchPauseClip')
+    : formattedDuration
+      ? `${t('article.dispatchListenClip')} (${formattedDuration})`
+      : t('article.dispatchListenClip');
+
+  const handleToggle = () => {
+    if (isPlaying) {
+      player.pause();
+    } else {
+      // Hard invariant: pause any active global Pods NowPlaying audio before playing.
+      playback.pause();
+      player.play();
+    }
+  };
+
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      onPress={handleToggle}
+      style={[
+        styles.companionAudioCard,
+        {
+          backgroundColor: theme.card,
+          borderColor: theme.border,
+          flexDirection: isRTL ? 'row-reverse' : 'row',
+        },
+      ]}
+      testID="dispatch-companion-audio-button"
+    >
+      <View
+        style={[
+          styles.companionAudioDisc,
+          { backgroundColor: theme.accent },
+        ]}
+      >
+        {isPlaying ? (
+          <Pause color={theme.inverse} fill={theme.inverse} size={15} />
+        ) : (
+          <Play color={theme.inverse} fill={theme.inverse} size={15} />
+        )}
+      </View>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.companionAudioLabel,
+          {
+            color: theme.foreground,
+            fontFamily: font('bold'),
+            textAlign: isRTL ? 'right' : 'left',
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function CarouselSlideGallery({
+  slides,
+  reducedMotion,
+}: {
+  slides: SlideGalleryItem[];
+  reducedMotion: boolean;
+}) {
+  const { t } = useTranslation();
+  const { theme } = useWahbTheme();
+  const { font, isRTL } = useWahbTypography();
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [zoomedIndex, setZoomedIndex] = useState<number | null>(null);
+
+  const safeIndex = Math.min(Math.max(activeIndex, 0), slides.length - 1);
+  const currentSlide = slides[safeIndex];
+  if (!currentSlide) return null;
+
+  const canGoPrev = safeIndex > 0;
+  const canGoNext = safeIndex < slides.length - 1;
+  const PrevIcon = isRTL ? ChevronRight : ChevronLeft;
+  const NextIcon = isRTL ? ChevronLeft : ChevronRight;
+  const zoomedSlide = zoomedIndex !== null ? (slides[zoomedIndex] ?? null) : null;
+
+  return (
+    <View
+      style={[
+        styles.carouselSection,
+        { backgroundColor: theme.card, borderColor: theme.border },
+      ]}
+      testID="carousel-slide-gallery"
+    >
+      <View
+        style={[
+          styles.carouselHeader,
+          { flexDirection: isRTL ? 'row-reverse' : 'row' },
+        ]}
+      >
+        <Text
+          style={[
+            styles.dispatchSectionTitle,
+            { color: theme.accent, fontFamily: font('bold') },
+          ]}
+        >
+          {t('article.carouselSlides')}
+        </Text>
+        <Text
+          style={[
+            styles.carouselCounter,
+            { color: theme.mutedForeground, fontFamily: font('mono') },
+          ]}
+          testID="carousel-slide-counter"
+        >
+          {t('article.carouselSlideOf', {
+            current: safeIndex + 1,
+            total: slides.length,
+          })}
+        </Text>
+      </View>
+
+      <Pressable
+        accessibilityLabel={t('article.carouselZoomOpen')}
+        accessibilityRole="button"
+        onPress={() => setZoomedIndex(safeIndex)}
+        style={[
+          styles.carouselSlideFrame,
+          { backgroundColor: theme.background, borderColor: theme.border },
+        ]}
+        testID="carousel-active-slide"
+      >
+        <Image
+          contentFit="contain"
+          source={currentSlide.image_url}
+          style={styles.carouselSlideImage}
+        />
+      </Pressable>
+
+      {currentSlide.alt_text?.trim() ? (
+        <Text
+          numberOfLines={3}
+          style={[
+            styles.carouselAltText,
+            {
+              color: theme.mutedForeground,
+              fontFamily: fontForText(currentSlide.alt_text, 'body'),
+              ...directionForText(currentSlide.alt_text),
+            },
+          ]}
+          testID="carousel-slide-alt-text"
+        >
+          {currentSlide.alt_text.trim()}
+        </Text>
+      ) : null}
+
+      {slides.length > 1 ? (
+        <View
+          style={[
+            styles.carouselControls,
+            { flexDirection: isRTL ? 'row-reverse' : 'row' },
+          ]}
+        >
+          <Pressable
+            accessibilityLabel={t('article.carouselPrevSlide')}
+            accessibilityRole="button"
+            disabled={!canGoPrev}
+            onPress={() => setActiveIndex((idx) => Math.max(0, idx - 1))}
+            style={[
+              styles.carouselNavButton,
+              {
+                borderColor: theme.border,
+                opacity: canGoPrev ? 1 : 0.35,
+              },
+            ]}
+            testID="carousel-prev-slide"
+          >
+            <PrevIcon color={theme.foreground} size={18} />
+          </Pressable>
+          <ScrollView
+            contentContainerStyle={[
+              styles.carouselDots,
+              { flexDirection: isRTL ? 'row-reverse' : 'row' },
+            ]}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+          >
+            {slides.map((slide, idx) => (
+              <Pressable
+                accessibilityRole="button"
+                key={`${slide.index}-${idx}`}
+                onPress={() => setActiveIndex(idx)}
+                style={[
+                  styles.carouselDot,
+                  {
+                    backgroundColor:
+                      idx === safeIndex ? theme.accent : theme.border,
+                  },
+                ]}
+                testID={`carousel-dot-${idx}`}
+              />
+            ))}
+          </ScrollView>
+          <Pressable
+            accessibilityLabel={t('article.carouselNextSlide')}
+            accessibilityRole="button"
+            disabled={!canGoNext}
+            onPress={() =>
+              setActiveIndex((idx) => Math.min(slides.length - 1, idx + 1))
+            }
+            style={[
+              styles.carouselNavButton,
+              {
+                borderColor: theme.border,
+                opacity: canGoNext ? 1 : 0.35,
+              },
+            ]}
+            testID="carousel-next-slide"
+          >
+            <NextIcon color={theme.foreground} size={18} />
+          </Pressable>
+        </View>
+      ) : null}
+
+      <Modal
+        animationType={reducedMotion ? 'none' : 'fade'}
+        onRequestClose={() => setZoomedIndex(null)}
+        transparent
+        visible={Boolean(zoomedSlide)}
+      >
+        <View style={styles.zoomModalRoot} testID="carousel-zoom-modal">
+          <Pressable
+            onPress={() => setZoomedIndex(null)}
+            style={styles.zoomScrim}
+          />
+          {zoomedSlide ? (
+            <View
+              style={[
+                styles.zoomCard,
+                { backgroundColor: theme.background, borderColor: theme.border },
+              ]}
+            >
+              <View
+                style={[
+                  styles.zoomHeader,
+                  { flexDirection: isRTL ? 'row-reverse' : 'row' },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.carouselCounter,
+                    { color: theme.mutedForeground, fontFamily: font('mono') },
+                  ]}
+                >
+                  {t('article.carouselSlideOf', {
+                    current: (zoomedIndex ?? 0) + 1,
+                    total: slides.length,
+                  })}
+                </Text>
+                <Pressable
+                  accessibilityLabel={t('article.carouselZoomClose')}
+                  accessibilityRole="button"
+                  onPress={() => setZoomedIndex(null)}
+                  style={styles.close}
+                  testID="carousel-zoom-close"
+                >
+                  <X color={theme.foreground} size={20} />
+                </Pressable>
+              </View>
+              <Image
+                contentFit="contain"
+                source={zoomedSlide.image_url}
+                style={styles.zoomImage}
+              />
+              {zoomedSlide.alt_text?.trim() ? (
+                <Text
+                  style={[
+                    styles.carouselAltText,
+                    {
+                      color: theme.foreground,
+                      fontFamily: fontForText(zoomedSlide.alt_text, 'body'),
+                      ...directionForText(zoomedSlide.alt_text),
+                    },
+                  ]}
+                >
+                  {zoomedSlide.alt_text.trim()}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+function formatPerspectivePlatform(platform?: string): string {
+  const upper = (platform || '').toUpperCase();
+  if (upper === 'TIKTOK') return 'TikTok';
+  if (upper === 'INSTAGRAM') return 'Instagram';
+  return platform || '';
+}
+
+function StoryPerspectivesSection({
+  perspectives,
+  onOpenOriginalUrl,
+}: {
+  perspectives: readonly StoryPerspective[];
+  onOpenOriginalUrl: (url: string) => void;
+}) {
+  const { t } = useTranslation();
+  const { theme } = useWahbTheme();
+  const { font, isRTL } = useWahbTypography();
+  const [expanded, setExpanded] = useState(false);
+
+  if (perspectives.length === 0) return null;
+
+  return (
+    <View
+      style={[styles.perspectives, { borderTopColor: theme.border }]}
+      testID="story-perspectives-section"
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((prev) => !prev)}
+        style={[
+          styles.perspectivesToggle,
+          { flexDirection: isRTL ? 'row-reverse' : 'row' },
+        ]}
+        testID="story-perspectives-toggle"
+      >
+        <View
+          style={[
+            styles.perspectivesHeaderRow,
+            { flexDirection: isRTL ? 'row-reverse' : 'row' },
+          ]}
+        >
+          <MessageSquareQuote color={theme.accent} size={16} />
+          <Text
+            style={[
+              styles.coverageLabel,
+              { color: theme.accent, fontFamily: font('bold') },
+            ]}
+          >
+            {t('article.perspectivesTitle', { count: perspectives.length })}
+          </Text>
+        </View>
+        {expanded ? (
+          <ChevronUp color={theme.mutedForeground} size={18} />
+        ) : (
+          <ChevronDown color={theme.mutedForeground} size={18} />
+        )}
+      </Pressable>
+      {expanded ? (
+        <View style={styles.perspectivesList} testID="story-perspectives-list">
+          {perspectives.map((item) => {
+            const platform = formatPerspectivePlatform(item.platform);
+            const handle = item.creator_handle?.replace(/^@+/, '').trim();
+            const authorLabel =
+              item.creator_display_name?.trim() ||
+              (handle ? `@${handle}` : platform);
+            const validSource = item.original_url
+              ? sourcePromptFor(item.original_url)
+              : null;
+            return (
+              <View
+                key={item.id}
+                style={[
+                  styles.perspectiveCard,
+                  { backgroundColor: theme.card, borderColor: theme.border },
+                ]}
+                testID={`story-perspective-item-${item.id}`}
+              >
+                <View
+                  style={[
+                    styles.perspectiveMetaRow,
+                    { flexDirection: isRTL ? 'row-reverse' : 'row' },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.perspectiveAuthor,
+                      {
+                        color: theme.foreground,
+                        fontFamily: fontForText(authorLabel, 'bold'),
+                        ...directionForText(authorLabel),
+                      },
+                    ]}
+                  >
+                    {authorLabel}
+                  </Text>
+                  {platform ? (
+                    <Text
+                      style={[
+                        styles.perspectiveBadge,
+                        { color: theme.accent, fontFamily: font('bold') },
+                      ]}
+                    >
+                      {platform}
+                    </Text>
+                  ) : null}
+                  {item.shared_audio_id ? (
+                    <Text
+                      style={[
+                        styles.perspectiveBadge,
+                        {
+                          color: theme.mutedForeground,
+                          fontFamily: font('mono'),
+                        },
+                      ]}
+                    >
+                      {t('article.perspectivesSharedAudio')}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text
+                  style={[
+                    styles.perspectiveSummary,
+                    {
+                      color: theme.foreground,
+                      fontFamily: fontForText(item.stance_summary, 'body'),
+                      ...directionForText(item.stance_summary),
+                    },
+                  ]}
+                >
+                  {item.stance_summary}
+                </Text>
+                {validSource ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => onOpenOriginalUrl(validSource.url)}
+                    style={[
+                      styles.perspectiveLink,
+                      { flexDirection: isRTL ? 'row-reverse' : 'row' },
+                    ]}
+                  >
+                    <ExternalLink color={theme.accent} size={13} />
+                    <Text
+                      style={[
+                        styles.perspectiveLinkText,
+                        { color: theme.accent, fontFamily: font('bold') },
+                      ]}
+                    >
+                      {t('article.perspectivesOpenOriginal')}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 export function ArticleReaderScreen({ id }: { id?: string }) {
@@ -289,7 +819,9 @@ export function ArticleReaderScreen({ id }: { id?: string }) {
   }, [query.data]);
 
   const requestOriginalSource = () => {
-    const url = query.data?.article.original_url;
+    const url =
+      query.data?.article.original_url ||
+      query.data?.article.source_provenance?.original_url;
     if (!url) {
       return;
     }
@@ -379,6 +911,34 @@ export function ArticleReaderScreen({ id }: { id?: string }) {
   const heroImage = article.thumbnail_url || article.source_image_url;
   const BackIcon = isRTL ? ArrowRight : ArrowLeft;
   const CoverageChevron = isRTL ? ChevronLeft : ChevronRight;
+  const isDispatch = article.format === 'DISPATCH';
+  const isCarousel = article.format === 'CAROUSEL';
+  const isShortFormArticle = isDispatch || isCarousel;
+  const provenance = article.source_provenance ?? null;
+  const originalSourceUrl = article.original_url || provenance?.original_url || null;
+  const dispatchAttribution = isShortFormArticle
+    ? formatDispatchAttribution(provenance, article.source)
+    : '';
+  const isVerifiedOfficial = Boolean(
+    article.is_verified_official_source || provenance?.is_verified_official,
+  );
+  const summaryBullets = isDispatch
+    ? (provenance?.summary_bullets ?? []).filter((b) => b.trim().length > 0)
+    : [];
+  const verifiedPullQuote =
+    isDispatch &&
+    provenance?.quote_verified === true &&
+    provenance.verbatim_pull_quote?.trim()
+      ? provenance.verbatim_pull_quote.trim()
+      : null;
+  const slideGallery = (article.slide_gallery ?? []).filter((s) =>
+    Boolean(s.image_url),
+  );
+  const carouselSections = isCarousel
+    ? (provenance?.sections ?? []).filter(
+        (s) => s.heading.trim().length > 0 || s.body.trim().length > 0,
+      )
+    : [];
   const metadata = [
     publishedAt,
     t('article.readTime', { count: readingMinutes(article) }),
@@ -481,10 +1041,69 @@ export function ArticleReaderScreen({ id }: { id?: string }) {
             {t('article.offlineCopy')}
           </Text>
         ) : null}
-        {heroImage ? (
+        {heroImage && !(isCarousel && slideGallery.length > 0) ? (
           <Image contentFit="cover" source={heroImage} style={styles.hero} />
         ) : null}
         <View style={styles.articleIntro}>
+          {isShortFormArticle ? (
+            <View
+              style={[
+                styles.dispatchPillRow,
+                { flexDirection: isRTL ? 'row-reverse' : 'row' },
+              ]}
+              testID={
+                isCarousel
+                  ? 'carousel-attribution-pill'
+                  : 'dispatch-attribution-pill'
+              }
+            >
+              <View
+                style={[
+                  styles.dispatchPill,
+                  {
+                    backgroundColor: theme.card,
+                    borderColor: theme.border,
+                    flexDirection: isRTL ? 'row-reverse' : 'row',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.dispatchPillText,
+                    { color: theme.accent, fontFamily: font('bold') },
+                  ]}
+                >
+                  {dispatchAttribution ||
+                    (isCarousel
+                      ? t('article.carouselLabel')
+                      : t('article.dispatchLabel'))}
+                </Text>
+              </View>
+              {isVerifiedOfficial ? (
+                <View
+                  style={[
+                    styles.verifiedPill,
+                    {
+                      backgroundColor: theme.card,
+                      borderColor: theme.border,
+                      flexDirection: isRTL ? 'row-reverse' : 'row',
+                    },
+                  ]}
+                  testID="dispatch-verified-badge"
+                >
+                  <ShieldCheck color={theme.accent} size={13} />
+                  <Text
+                    style={[
+                      styles.dispatchPillText,
+                      { color: theme.foreground, fontFamily: font('bold') },
+                    ]}
+                  >
+                    {t('article.dispatchVerifiedOfficial')}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           {isTranslated ? (
             <Text
               style={[
@@ -582,7 +1201,7 @@ export function ArticleReaderScreen({ id }: { id?: string }) {
             </View>
           </View>
         </View>
-        {article.original_url ? (
+        {originalSourceUrl ? (
           <Pressable
             accessibilityRole="button"
             onPress={requestOriginalSource}
@@ -593,6 +1212,7 @@ export function ArticleReaderScreen({ id }: { id?: string }) {
                 flexDirection: isRTL ? 'row-reverse' : 'row',
               },
             ]}
+            testID="article-original-source-button"
           >
             <ExternalLink color={theme.accent} size={17} />
             <Text
@@ -609,25 +1229,157 @@ export function ArticleReaderScreen({ id }: { id?: string }) {
             </Text>
           </Pressable>
         ) : null}
-        <View style={styles.bodySection}>
-          {body
-            .split(/\n\s*\n|\n+/)
-            .filter(Boolean)
-            .map((paragraph, index) => (
+        {isCarousel && slideGallery.length > 0 ? (
+          <CarouselSlideGallery
+            reducedMotion={reducedMotion}
+            slides={slideGallery}
+          />
+        ) : null}
+        {article.companion_audio_url ? (
+          <View style={styles.dispatchSection}>
+            <DispatchCompanionAudioPlayer
+              durationSec={article.companion_audio_duration_sec}
+              url={article.companion_audio_url}
+            />
+          </View>
+        ) : null}
+        {summaryBullets.length > 0 ? (
+          <View
+            style={[
+              styles.dispatchBulletsCard,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.border,
+              },
+            ]}
+            testID="dispatch-summary-bullets"
+          >
+            <Text
+              style={[
+                styles.dispatchSectionTitle,
+                {
+                  color: theme.accent,
+                  fontFamily: font('bold'),
+                  textAlign: isRTL ? 'right' : 'left',
+                },
+              ]}
+            >
+              {t('article.dispatchSummary')}
+            </Text>
+            {summaryBullets.map((bullet, idx) => (
               <Text
-                key={`${index}-${paragraph.slice(0, 16)}`}
+                key={`${idx}-${bullet.slice(0, 12)}`}
                 style={[
-                  styles.body,
+                  styles.dispatchBulletText,
                   {
                     color: theme.foreground,
-                    fontFamily: fontForText(paragraph, 'body'),
-                    ...directionForText(paragraph),
+                    fontFamily: fontForText(bullet, 'body'),
+                    ...directionForText(bullet),
                   },
                 ]}
               >
-                {paragraph}
+                {`• ${bullet}`}
               </Text>
             ))}
+          </View>
+        ) : null}
+        {verifiedPullQuote ? (
+          <View
+            style={[
+              styles.pullQuoteCard,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.accent,
+              },
+            ]}
+            testID="dispatch-verified-pull-quote"
+          >
+            <Text
+              style={[
+                styles.dispatchSectionTitle,
+                {
+                  color: theme.accent,
+                  fontFamily: font('bold'),
+                  textAlign: isRTL ? 'right' : 'left',
+                },
+              ]}
+            >
+              {t('article.dispatchPullQuote')}
+            </Text>
+            <Text
+              style={[
+                styles.pullQuoteText,
+                {
+                  color: theme.foreground,
+                  fontFamily: fontForText(verifiedPullQuote, 'editorial'),
+                  ...directionForText(verifiedPullQuote),
+                },
+              ]}
+            >
+              {`“${verifiedPullQuote}”`}
+            </Text>
+          </View>
+        ) : null}
+        <View style={styles.bodySection}>
+          {carouselSections.length > 0 ? (
+            <View testID="carousel-structured-sections">
+              {carouselSections.map((section, idx) => (
+                <View key={`${idx}-${section.heading.slice(0, 16)}`} style={styles.carouselArticleSection}>
+                  {section.heading.trim() ? (
+                    <Text
+                      style={[
+                        styles.carouselSectionHeading,
+                        {
+                          color: theme.foreground,
+                          fontFamily: fontForText(section.heading, 'editorial'),
+                          ...directionForText(section.heading),
+                        },
+                      ]}
+                    >
+                      {section.heading.trim()}
+                    </Text>
+                  ) : null}
+                  {section.body
+                    .split(/\n\s*\n|\n+/)
+                    .filter(Boolean)
+                    .map((paragraph, pIdx) => (
+                      <Text
+                        key={`${idx}-${pIdx}-${paragraph.slice(0, 12)}`}
+                        style={[
+                          styles.body,
+                          {
+                            color: theme.foreground,
+                            fontFamily: fontForText(paragraph, 'body'),
+                            ...directionForText(paragraph),
+                          },
+                        ]}
+                      >
+                        {paragraph}
+                      </Text>
+                    ))}
+                </View>
+              ))}
+            </View>
+          ) : (
+            body
+              .split(/\n\s*\n|\n+/)
+              .filter(Boolean)
+              .map((paragraph, index) => (
+                <Text
+                  key={`${index}-${paragraph.slice(0, 16)}`}
+                  style={[
+                    styles.body,
+                    {
+                      color: theme.foreground,
+                      fontFamily: fontForText(paragraph, 'body'),
+                      ...directionForText(paragraph),
+                    },
+                  ]}
+                >
+                  {paragraph}
+                </Text>
+              ))
+          )}
         </View>
         {coverage?.members.length ? (
           <View style={[styles.coverage, { borderTopColor: theme.border }]}>
@@ -693,6 +1445,15 @@ export function ArticleReaderScreen({ id }: { id?: string }) {
                 </Pressable>
               ))}
           </View>
+        ) : null}
+        {coverage?.perspectives?.length ? (
+          <StoryPerspectivesSection
+            onOpenOriginalUrl={(url) => {
+              const prompt = sourcePromptFor(url);
+              if (prompt) setSourcePrompt(prompt);
+            }}
+            perspectives={coverage.perspectives}
+          />
         ) : null}
         <Pressable
           accessibilityLabel={t('moderation.report')}
@@ -913,6 +1674,169 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.bodyBold,
     ...typeScale.meta,
   },
+  dispatchPillRow: {
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  dispatchPill: {
+    alignItems: 'center',
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    gap: 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+  },
+  verifiedPill: {
+    alignItems: 'center',
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    gap: 5,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+  },
+  dispatchPillText: {
+    ...typeScale.meta,
+  },
+  dispatchSection: {
+    marginTop: spacing.md,
+    paddingHorizontal: layoutMetrics.pageGutter,
+  },
+  companionAudioCard: {
+    alignItems: 'center',
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    gap: spacing.sm,
+    minHeight: 48,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  companionAudioDisc: {
+    alignItems: 'center',
+    borderRadius: radii.round,
+    height: 32,
+    justifyContent: 'center',
+    width: 32,
+  },
+  companionAudioLabel: {
+    ...typeScale.body,
+    flex: 1,
+  },
+  dispatchBulletsCard: {
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    gap: spacing.xs,
+    marginHorizontal: layoutMetrics.pageGutter,
+    marginTop: spacing.md,
+    padding: spacing.md,
+  },
+  dispatchSectionTitle: {
+    ...typeScale.meta,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  dispatchBulletText: {
+    ...typeScale.body,
+    lineHeight: 24,
+  },
+  pullQuoteCard: {
+    borderRadius: radii.compact,
+    borderStartWidth: 3,
+    borderWidth: 1,
+    gap: spacing.xs,
+    marginHorizontal: layoutMetrics.pageGutter,
+    marginTop: spacing.md,
+    padding: spacing.md,
+  },
+  pullQuoteText: {
+    ...typeScale.bodyLarge,
+    fontStyle: 'italic',
+    lineHeight: 26,
+  },
+  carouselSection: {
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    gap: spacing.sm,
+    marginHorizontal: layoutMetrics.pageGutter,
+    marginTop: spacing.md,
+    padding: spacing.md,
+  },
+  carouselHeader: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  carouselCounter: {
+    ...typeScale.meta,
+  },
+  carouselSlideFrame: {
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    height: 260,
+    overflow: 'hidden',
+    width: '100%',
+  },
+  carouselSlideImage: {
+    height: '100%',
+    width: '100%',
+  },
+  carouselAltText: {
+    ...typeScale.meta,
+    lineHeight: 20,
+  },
+  carouselControls: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    justifyContent: 'space-between',
+  },
+  carouselNavButton: {
+    alignItems: 'center',
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  carouselDots: {
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.xs,
+  },
+  carouselDot: {
+    borderRadius: radii.round,
+    height: 8,
+    width: 8,
+  },
+  carouselArticleSection: {
+    marginBottom: spacing.md,
+  },
+  carouselSectionHeading: {
+    ...typeScale.heading,
+    marginBottom: spacing.xs,
+  },
+  zoomModalRoot: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: spacing.md,
+  },
+  zoomScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(10,10,10,0.82)',
+  },
+  zoomCard: {
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  zoomHeader: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  zoomImage: {
+    height: 360,
+    width: '100%',
+  },
   body: {
     color: colors.ink,
     fontFamily: fontFamilies.body,
@@ -947,6 +1871,55 @@ const styles = StyleSheet.create({
   coverageCopy: { flex: 1, minWidth: 0 },
   coverageTitle: { ...typeScale.cardTitle },
   coverageSource: { ...typeScale.label, marginTop: 4 },
+  perspectives: {
+    borderTopWidth: 1,
+    marginHorizontal: layoutMetrics.pageGutter,
+    marginTop: spacing.lg,
+    paddingTop: spacing.md,
+  },
+  perspectivesToggle: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+  },
+  perspectivesHeaderRow: {
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  perspectivesList: {
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  perspectiveCard: {
+    borderRadius: radii.compact,
+    borderWidth: 1,
+    gap: spacing.xs,
+    padding: spacing.sm,
+  },
+  perspectiveMetaRow: {
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  perspectiveAuthor: {
+    ...typeScale.meta,
+    fontWeight: '700',
+  },
+  perspectiveBadge: {
+    ...typeScale.label,
+  },
+  perspectiveSummary: {
+    ...typeScale.body,
+    lineHeight: 22,
+  },
+  perspectiveLink: {
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  perspectiveLinkText: {
+    ...typeScale.meta,
+  },
   reportAction: {
     alignItems: 'center',
     alignSelf: 'center',

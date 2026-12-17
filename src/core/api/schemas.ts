@@ -122,6 +122,29 @@ export const playbackSourceSchema = z
   })
   .readonly();
 
+export const synthesisModeSchema = z.enum([
+  'raw',
+  'stitched_series',
+  'multi_voice_briefing',
+  'creator_digest',
+]);
+
+export const stitchedPartManifestEntrySchema = z
+  .object({
+    part_ordinal: z.number().int().positive(),
+    title: z.string().optional(),
+    platform: z.string().optional(),
+    external_id: z.string().optional(),
+    creator_handle: z.string().min(1),
+    creator_display_name: z.string().nullable().optional(),
+    original_url: absoluteHttpUrl,
+    start_ms: z.number().int().nonnegative(),
+    end_ms: z.number().int().positive(),
+    duration_ms: z.number().int().positive().optional(),
+    published_at: z.string().optional(),
+  })
+  .passthrough();
+
 export const podsItemSchema = z
   .object({
     id: z.uuid(),
@@ -155,6 +178,11 @@ export const podsItemSchema = z
     is_bookmarked: z.boolean(),
     is_archived: z.boolean(),
     transcript_id: z.uuid().optional(),
+    synthesis_mode: synthesisModeSchema.optional(),
+    stitched_part_manifest: z
+      .array(stitchedPartManifestEntrySchema)
+      .nullable()
+      .optional(),
     // Decoration is interpreted separately; malformed profiles cannot reject media.
     audio_scene_profile: z.unknown().optional(),
   })
@@ -340,6 +368,45 @@ export const playbackPreferencesSchema = z
   })
   .passthrough();
 
+export const slideGalleryItemSchema = z
+  .object({
+    index: z.number().int().nonnegative(),
+    image_url: absoluteHttpUrl,
+    alt_text: z.string().default(''),
+    ocr_confidence: z.number().min(0).max(1).default(0),
+  })
+  .passthrough();
+
+export const carouselSectionSchema = z
+  .object({
+    heading: z.string(),
+    body: z.string(),
+    source_slide_indices: z.array(z.number().int().nonnegative()).optional(),
+  })
+  .passthrough();
+
+export const sourceProvenanceSchema = z
+  .object({
+    platform: z.string().optional(),
+    creator_handle: z.string().nullable().optional(),
+    creator_display_name: z.string().nullable().optional(),
+    original_url: absoluteHttpUrl.nullable().optional(),
+    published_at: z.string().nullable().optional(),
+    is_verbatim_transcript: z.boolean().optional(),
+    is_verified_official: z.boolean().optional(),
+    summary_bullets: z.array(z.string()).optional(),
+    verbatim_pull_quote: z.string().nullable().optional(),
+    quote_verified: z.boolean().optional(),
+    entities: z.array(z.string()).optional(),
+    is_breaking_announcement: z.boolean().optional(),
+    sections: z.array(carouselSectionSchema).optional(),
+    numeric_fidelity_passed: z.boolean().optional(),
+    ocr_engine: z.string().optional(),
+    mean_ocr_confidence: z.number().optional(),
+    total_word_count: z.number().int().nonnegative().optional(),
+  })
+  .passthrough();
+
 const newsStoryMemberSchema = z
   .object({
     id: z.uuid(),
@@ -353,6 +420,11 @@ const newsStoryMemberSchema = z
     source_name: z.string().optional(),
     thumbnail_url: absoluteHttpUrl.optional(),
     source_image_url: absoluteHttpUrl.optional(),
+    source_provenance: sourceProvenanceSchema.nullable().optional(),
+    slide_gallery: z.array(slideGalleryItemSchema).nullable().optional(),
+    companion_audio_url: absoluteHttpUrl.nullable().optional(),
+    companion_audio_duration_sec: z.number().int().positive().nullable().optional(),
+    is_verified_official_source: z.boolean().optional(),
     published_at: z.string().datetime(),
     like_count: z.number().int().nonnegative(),
     comment_count: z.number().int().nonnegative(),
@@ -380,15 +452,34 @@ const newsStorySummarySchema = z
     source_name: z.string().optional(),
     format: z.string().optional(),
     source: z.string().optional(),
+    source_provenance: sourceProvenanceSchema.nullable().optional(),
+    slide_gallery: z.array(slideGalleryItemSchema).nullable().optional(),
+    companion_audio_url: absoluteHttpUrl.nullable().optional(),
+    companion_audio_duration_sec: z.number().int().positive().nullable().optional(),
+    is_verified_official_source: z.boolean().optional(),
     published_at: z.string().datetime(),
     member_count: z.number().int().nonnegative(),
     source_count: z.number().int().nonnegative().optional(),
+    perspectives_count: z.number().int().nonnegative().optional(),
     like_count: z.number().int().nonnegative(),
     comment_count: z.number().int().nonnegative(),
     share_count: z.number().int().nonnegative(),
     view_count: z.number().int().nonnegative(),
     is_liked: z.boolean().optional().default(false),
     is_bookmarked: z.boolean().optional().default(false),
+  })
+  .passthrough();
+
+export const storyPerspectiveSchema = z
+  .object({
+    id: z.uuid(),
+    platform: z.string(),
+    creator_handle: z.string().optional(),
+    creator_display_name: z.string().optional(),
+    stance_summary: z.string(),
+    shared_audio_id: z.string().optional(),
+    original_url: absoluteHttpUrl.optional(),
+    published_at: z.string().datetime(),
   })
   .passthrough();
 
@@ -401,6 +492,7 @@ export const newsFeedResponseSchema = z
           slide_id: z.uuid(),
           featured: newsStorySummarySchema.extend({
             members: z.array(newsStoryMemberSchema),
+            perspectives: z.array(storyPerspectiveSchema).optional(),
           }),
           related: z.array(newsStorySummarySchema).max(3),
         })
@@ -417,6 +509,8 @@ export const articleContentResponseSchema = z
       .object({
         id: z.uuid(),
         type: z.literal('NEWS'),
+        format: z.string().nullable().optional(),
+        source: z.string().nullable().optional(),
         title: z.string().nullable().optional(),
         body_text: z.string().nullable().optional(),
         excerpt: z.string().nullable().optional(),
@@ -425,6 +519,11 @@ export const articleContentResponseSchema = z
         thumbnail_url: absoluteHttpUrl.nullable().optional(),
         source_image_url: absoluteHttpUrl.nullable().optional(),
         original_url: absoluteHttpUrl.nullable().optional(),
+        source_provenance: sourceProvenanceSchema.nullable().optional(),
+        slide_gallery: z.array(slideGalleryItemSchema).nullable().optional(),
+        companion_audio_url: absoluteHttpUrl.nullable().optional(),
+        companion_audio_duration_sec: z.number().int().positive().nullable().optional(),
+        is_verified_official_source: z.boolean().optional(),
         published_at: z.string().datetime().nullable().optional(),
         // These remain optional while CMS rolls out translated reader fields.
         // The client only presents a translation when CMS explicitly supplies it.
@@ -746,7 +845,11 @@ export type PodsSessionResponse = z.infer<typeof podsSessionResponseSchema>;
 export type PodsSessionFreshnessResponse = z.infer<
   typeof podsSessionFreshnessResponseSchema
 >;
+export type StoryPerspective = z.infer<typeof storyPerspectiveSchema>;
 export type NewsFeedResponse = z.infer<typeof newsFeedResponseSchema>;
+export type SlideGalleryItem = z.infer<typeof slideGalleryItemSchema>;
+export type CarouselSection = z.infer<typeof carouselSectionSchema>;
+export type SourceProvenance = z.infer<typeof sourceProvenanceSchema>;
 export type ArticleContent = z.infer<typeof articleContentResponseSchema>;
 export type AuthTokenPair = z.infer<typeof authTokenPairSchema>;
 export type RegisteredAccount = z.infer<typeof registerResponseSchema>;

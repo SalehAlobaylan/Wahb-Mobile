@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +36,10 @@ import { useOutbox } from '@/core/outbox/outbox-provider';
 import { ReportSheet } from '@/features/moderation/report-sheet';
 import { useTranscriptQuery } from './use-transcript-query';
 import { normalizeTranscript } from './pods-transcript-model';
+import {
+  normalizeStitchedManifest,
+  stitchedProvenanceLabel,
+} from './stitched-series-model';
 import {
   DraggableBottomSheet,
   type DraggableBottomSheetHandle,
@@ -551,9 +556,22 @@ function AboutPanel({ item }: { item: PodsItem }) {
     item.chapter_end_ms! > item.chapter_start_ms!
       ? `${formatDuration(item.chapter_start_ms! / 1000)}–${formatDuration(item.chapter_end_ms! / 1000)}`
       : null;
+  const stitchedParts = useMemo(
+    () => normalizeStitchedManifest(item.stitched_part_manifest),
+    [item.stitched_part_manifest],
+  );
+  const provenanceLabel = stitchedProvenanceLabel(
+    item.synthesis_mode,
+    stitchedParts,
+  );
   return (
     <View style={styles.list}>
       <Text style={styles.aboutLabel}>{item.type}</Text>
+      {!!provenanceLabel && (
+        <Text testID="pods-about-provenance" style={styles.provenanceBadgeText}>
+          {provenanceLabel}
+        </Text>
+      )}
       {!!item.author && <Text style={styles.aboutText}>{item.author}</Text>}
       {!!item.source_name && (
         <Text style={styles.aboutText}>{item.source_name}</Text>
@@ -580,6 +598,37 @@ function AboutPanel({ item }: { item: PodsItem }) {
             {range}
           </Text>
         </>
+      )}
+      {stitchedParts.length > 0 && (
+        <View testID="pods-about-stitched-manifest" style={styles.manifestList}>
+          <Text style={styles.aboutLabel}>SOURCE PARTS</Text>
+          {stitchedParts.map((part) => {
+            const speaker =
+              part.creator_display_name?.trim() || `@${part.creator_handle}`;
+            const span = `${formatDuration(part.start_ms / 1000)}–${formatDuration(part.end_ms / 1000)}`;
+            return (
+              <View
+                key={`${part.part_ordinal}:${part.original_url}`}
+                style={styles.manifestItem}
+              >
+                <View style={styles.manifestHeader}>
+                  <Text style={styles.manifestCreator}>
+                    Part {part.part_ordinal} · {speaker}
+                  </Text>
+                  <Text style={styles.manifestRange}>{span}</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() => void Linking.openURL(part.original_url)}
+                >
+                  <Text numberOfLines={1} style={styles.manifestLink}>
+                    {part.original_url}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
       )}
     </View>
   );
@@ -757,10 +806,49 @@ const styles = StyleSheet.create({
     ...typeScale.meta,
     letterSpacing: 1.2,
   },
+  provenanceBadgeText: {
+    color: colors.ink,
+    fontFamily: fontFamilies.bodyBold,
+    ...typeScale.meta,
+  },
   aboutText: {
     color: colors.ink,
     fontFamily: fontFamilies.body,
     ...typeScale.bodyLarge,
+  },
+  manifestList: {
+    borderTopColor: colors.inkMuted,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
+  },
+  manifestItem: {
+    gap: 2,
+    paddingVertical: 4,
+  },
+  manifestHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  manifestCreator: {
+    color: colors.ink,
+    fontFamily: fontFamilies.bodyBold,
+    ...typeScale.meta,
+    flex: 1,
+  },
+  manifestRange: {
+    color: colors.inkMuted,
+    fontFamily: fontFamilies.mono,
+    ...typeScale.meta,
+    writingDirection: 'ltr',
+  },
+  manifestLink: {
+    color: colors.pressRed,
+    fontFamily: fontFamilies.body,
+    ...typeScale.meta,
+    textDecorationLine: 'underline',
   },
   retryPanel: { alignItems: 'center', gap: spacing.sm },
   retryButton: {
